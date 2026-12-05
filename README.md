@@ -30,7 +30,7 @@ Only broker-mediated `dekopon:http/client@1.1.0` is imported. The broker should 
 
 ## Build and offline checks
 
-Requires Rust 1.98.1 and wasm-tools 1.259.0. `./build.sh` builds `brave-search-provider.wasm` with a checksum. CI uses `provider-workflows` v4, pinned to `c8404236c18bcff3e089677e99ec3075d14b5679`, for the shared build, WIT mirrors, host/wasm clippy, dependency policy, component inspection and testkit. For local checks:
+Local builds require Rust 1.98.1 and wasm-tools 1.264.0. `./build.sh` builds `brave-search-provider.wasm` with a checksum. CI and releases still use wasm-tools 1.259.0 through `provider-workflows` v4, pinned to `c8404236c18bcff3e089677e99ec3075d14b5679`. That CI workflow runs the shared build, WIT mirrors, host/wasm clippy, dependency policy, component inspection and testkit. For local checks:
 
 ```sh
 cargo fmt --check
