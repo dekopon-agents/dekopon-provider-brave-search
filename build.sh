@@ -17,7 +17,7 @@ component=${1:-"$root/brave-search-provider.wasm"}
 rust_toolchain="1.98.1"
 required_rustc="rustc 1.98.1 (48a229cea 2026-09-01)"
 metadata_domain="dekopon-provider-repro-v1"
-required_wasm_tools_version="1.259.0"
+required_wasm_tools_version="1.264.0"
 
 command -v rustup >/dev/null 2>&1 || {
   echo "error: rustup with Rust $rust_toolchain is required" >&2
