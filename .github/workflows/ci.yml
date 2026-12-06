@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   ci:
-    uses: dekopon-agents/provider-workflows/.github/workflows/ci.yml@c8404236c18bcff3e089677e99ec3075d14b5679 # v4
+    uses: dekopon-agents/provider-workflows/.github/workflows/ci.yml@233f1adff6216302f675c693a26c301ff76ebc66 # wasm-tools 1.264.0
