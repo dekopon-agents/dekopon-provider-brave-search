@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 [dependencies]
 dekopon-provider-http = "=0.22.0"
 dekopon-provider-sdk = { version = "=0.22.0", features = ["clap"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 wit-bindgen = { version = "=0.62.0", default-features = false, features = ["macros", "realloc"] }
 
 [profile.release]
