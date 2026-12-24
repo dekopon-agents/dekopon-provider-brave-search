@@ -2,30 +2,30 @@
 
 [package]
 name = "dekopon-brave-search-provider"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.98.1"
 license = "MPL-2.0"
-description = "Credential-free Brave Search WASM provider for Dekopon"
+description = "Brave Search commands for Dekopon agents"
 repository = "https://github.com/dekopon-agents/dekopon-provider-brave-search"
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-dekopon-provider-http = "=0.22.0"
-dekopon-provider-sdk = { version = "=0.22.0", features = ["clap"] }
+clap = { version = "=4.6.10", default-features = false, features = ["std", "derive"] }
+dekopon-provider-sdk = "=0.131.0"
+schemars = "=1.2.3"
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-wit-bindgen = { version = "=0.62.0", default-features = false, features = ["macros", "realloc"] }
+
+[dev-dependencies]
+dekopon-provider-sdk-testkit = "=0.131.0"
 
 [profile.release]
 codegen-units = 1
 lto = "fat"
-opt-level = 3
+opt-level = "z"
 panic = "abort"
 strip = "symbols"
-
-[dev-dependencies]
-dekopon-provider-sdk-testkit = "=0.22.0"
-tokio = { version = "=1.54.1", default-features = false, features = ["macros", "rt-multi-thread"] }

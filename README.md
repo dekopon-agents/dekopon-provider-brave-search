@@ -1,48 +1,114 @@
 # Brave Search provider (`bx`)
 
-A search-only, credential-free Dekopon WASM component. Version 0.1.0. Adapted from Brave's MPL-2.0 `brave-search-cli` (`bx`) at commit `5df7479f457e176baa250b2abad944f19628d0b8`; adapted CLI vocabulary, argument names, endpoint and parameter mapping are in `src/lib.rs`. Upstream license is reproduced in `LICENSE-MPL`. This component does not include its native HTTP stack or config/key/file management.
+Gives [Dekopon](https://github.com/dekopon-agents/dekopon) agents Brave's search commands. Besides web pages they find places, news, images and videos.
 
-**Authentication/deployment BLOCKED.** Brave requires `X-Subscription-Token` on Search API requests. The broker's published `dekopon-http-host` 0.22.0 (`src/lib.rs`, `BoundCredential::secret_bearer` and `BoundCredential::secret_basic`) and current credential schema inject only `Authorization: Bearer` or Basic, not `X-Subscription-Token`. The guest intentionally does not set either header or read a key. This is source/component validation only; no authenticated live API calls, vendor response fixtures or real HTTP success are claimed. Deployment requires separately approved broker-owned `X-Subscription-Token` injection scoped to `api.search.brave.com`, a token/entitlement, and broker grants; do not supply a token through arguments, environment, or custom headers. Current homelab remote `origin/main` pins Dekopon v0.22.0 (local checkout is stale) and the 0.22.0 SDK/HTTP WIT is compatible, but this does *not* resolve authentication.
-
-## Surface
-
-`bx QUERY` is `bx context QUERY` (use `bx -- web` for an ambiguous query). `bx context`, `web`, `news`, `images`, `videos`, `places`, `pois`, `descriptions`, `suggest`, `spellcheck`, and `answers` each propose a separately grantable `bx.<command>` capability; no generic API capability exists. In the broker shell a proposal undergoes the same grant/constraint/policy check as an invocation. Invoke input uses upstream snake_case API field names, plus `q` or `ids`; the manifest lists accepted fields and types. `bx --help` and each subcommand's help show supported flags. `--result-filter` accepts comma-separated upstream values (and repeated flags), serialized as one comma-separated wire string. Repeated `--goggles` values remain distinct rulesets (at most three); `--goggles` accepts inline rules, `\\n` for a newline, or `@-` to read piped rules via the SDK's stdin (at most 4096 bytes per rule). `@file` and hosted Goggles URLs are not supported. `--include-site` and `--exclude-site` generate upstream's inline Goggles rules and cannot be mixed with explicit Goggles. Context also exposes `--safesearch`, `--spellcheck`, `--freshness` and `--enable-source-metadata`; News accepts Goggles. Queries are limited to 400 characters and 50 whitespace-delimited words. Place coordinates must be a finite in-range latitude/longitude pair, alternative to `--location`; location hints are sent as fixed `X-Loc-*` headers, not arbitrary headers.
-
-`bx answers QUESTION` requests **buffered** JSON (`stream: false`) by default; `--no-stream` is accepted for compatibility but redundant. `bx answers -` consumes piped JSON containing `messages` with only `role` and text `content` per message (and supported flat options); `stream` if supplied must be `false`, and mixing flags with JSON is refused. Streaming, research mode, inline citations/entities (stream-only), timeout overrides, arbitrary model parameters, configuration, base-URL/path overrides, generic `--extra`, and local files are deliberately unavailable. Server-returned citations, URLs, result order and extension fields are preserved in the JSON response; no projection or result truncation takes place. Unsupported flags/fields fail before HTTP. Upstream can change its service without notice; live acceptance is pending authenticated integration.
-
-All endpoints are fixed under `https://api.search.brave.com`:
-
-| Capability | Method / path |
-| --- | --- |
-| `bx.context` | POST `/res/v1/llm/context` |
-| `bx.web` | GET `/res/v1/web/search` |
-| `bx.news` | GET `/res/v1/news/search` |
-| `bx.images` | GET `/res/v1/images/search` |
-| `bx.videos` | GET `/res/v1/videos/search` |
-| `bx.places` | GET `/res/v1/local/place_search` |
-| `bx.pois` | GET `/res/v1/local/pois` |
-| `bx.descriptions` | GET `/res/v1/local/descriptions` |
-| `bx.suggest` | GET `/res/v1/suggest/search` |
-| `bx.spellcheck` | GET `/res/v1/spellcheck/search` |
-| `bx.answers` | POST `/res/v1/chat/completions` |
-
-Only broker-mediated `dekopon:http/client@1.1.0` is imported. The broker should constrain host to `api.search.brave.com`, methods to GET/POST, request count to 1, and response/output bytes and invocation deadline to appropriate limits. Broker HTTP constraints govern authority; endpoint discipline is implemented in this component. There are no retries or extra outbound requests.
-
-## Build and offline checks
-
-Local builds require Rust 1.98.1 and wasm-tools 1.264.0. `./build.sh` builds `brave-search-provider.wasm` with a checksum. CI and releases use wasm-tools 1.264.0 through `provider-workflows`, pinned to `233f1adff6216302f675c693a26c301ff76ebc66`. That CI workflow runs the shared build, WIT mirrors, host/wasm clippy, dependency policy, component inspection and testkit. For local checks:
-
-```sh
-cargo fmt --check
-cargo deny --all-features check bans licenses sources advisories
-cargo clippy --locked --all-targets -- -D warnings
-cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
-./build.sh
-DEKOPON_PROVIDER_COMPONENT="$PWD/brave-search-provider.wasm" cargo test --locked
+```console
+$ bx places "coffee" --location "lisbon portugal"
+Harbour Coffee
+  1 Quay Street, Lisbon
+  https://coffee.example/harbour
+  id: loc-1=
 ```
 
-Native request tests use synthetic HTTP responses and an injected send closure; real component/testkit tests assert CLI/help, capability routing, invalid inputs, and HTTP refusal without a grant. Because the fixed production origin cannot be redirected and paid vendor calls are forbidden, successful real-component HTTP roundtrips are **not verified**. Testkit's refusal must not be mistaken for successful Brave integration.
+| Command | Capability | Request to `https://api.search.brave.com` |
+| --- | --- | --- |
+| `bx "question"`, `bx context` | `bx.context` | `POST /res/v1/llm/context` |
+| `bx web` | `bx.web` | `GET /res/v1/web/search` |
+| `bx news` | `bx.news` | `GET /res/v1/news/search` |
+| `bx images` | `bx.images` | `GET /res/v1/images/search` |
+| `bx videos` | `bx.videos` | `GET /res/v1/videos/search` |
+| `bx places` | `bx.places` | `GET /res/v1/local/place_search` |
+| `bx pois` | `bx.pois` | `GET /res/v1/local/pois` |
+| `bx descriptions` | `bx.descriptions` | `GET /res/v1/local/descriptions` |
+| `bx suggest` | `bx.suggest` | `GET /res/v1/suggest/search` |
+| `bx spellcheck` | `bx.spellcheck` | `GET /res/v1/spellcheck/search` |
+| `bx answers` | `bx.answers` | `POST /res/v1/chat/completions` |
 
-## API reference
+Each command is one request, billed by Brave, and is never retried. It prints ten short results at most: `--count N` asks for another number, and `--json` prints Brave's full reply. `bx --help` has examples, and `bx <command> --help` lists the flags. `bx -- web` asks the question "web".
 
-Brave's search API, request controls, response semantics and the original provider plan are documented in [docs/](docs/endpoints.md), with schemas in [schemas/](schemas/README.md). `scripts/validate_docs.py` is their offline gate.
+Not supported: streamed answers, research mode, and Goggles from files or URLs. Brave's documentation gives no sources field for an answer that isn't streamed, so `bx answers` lists sources only when a reply has them.
+
+## Set it up
+
+The provider never sees the API key. The broker adds it to each request in the `X-Subscription-Token` header, which needs Dekopon 0.130.0 or newer.
+
+In the broker's configuration, with the component in its provider set:
+
+```yaml
+capabilities:
+  bx:
+    constraints:
+      timeoutMs: 30000
+      http:
+        allowedHosts: [api.search.brave.com]
+        allowedMethods: [GET, POST]
+        maxRequests: 1
+        maxRequestBytes: 65536
+        maxResponseBytes: 4194304
+    capabilities:
+      bx.context: {}
+      bx.web: {}
+      bx.news: {}
+      bx.images: {}
+      bx.videos: {}
+      bx.places: {}
+      bx.pois: {}
+      bx.descriptions: {}
+      bx.suggest: {}
+      bx.spellcheck: {}
+      bx.answers: {}
+
+agents:
+  researcher:
+    credentials:
+      bx: ["drn:secret:brave/search"]
+```
+
+In the secret map, list every capability you granted:
+
+```yaml
+secrets:
+  - drn: drn:secret:brave/search
+    source: { kind: secureFile, path: /etc/dekopon/brave-search-key }
+    destinations: [api.search.brave.com]
+    bindings:
+      - id: brave-search
+        capabilities: [bx.context, bx.web, bx.news, bx.images, bx.videos, bx.places, bx.pois, bx.descriptions, bx.suggest, bx.spellcheck, bx.answers]
+        sink: httpHeader
+        header: X-Subscription-Token
+        allowedHosts: [api.search.brave.com]
+        allowedMethods: [GET, POST]
+        allowedPaths: [{ match: segmentPrefix, path: /res/v1 }]
+        allowQuery: true
+```
+
+In the Cedar policy, for an agent people may already prompt:
+
+```cedar
+@id("researcher-searches")
+permit(principal,
+       action in Dekopon::Action::"bx:read-only",
+       resource == Dekopon::Provider::"bx")
+when { context.agent == "researcher" };
+```
+
+`dekopon-brokerd check` prints which capabilities get the key. For tests, `providerSettings.bx.baseUrl` sends the requests to another server; the grant and the secret map must allow its host.
+
+## Build and test
+
+Needs Rust 1.98.1 and wasm-tools 1.264.0. The tests run the built component against a local HTTPS server with made-up replies; nothing calls Brave.
+
+```sh
+./build.sh
+DEKOPON_PROVIDER_COMPONENT="$PWD/brave-search-provider.wasm" cargo test --locked
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
+cargo deny --all-features check bans licenses sources advisories
+```
+
+CI and releases build with [provider-workflows](https://github.com/dekopon-agents/provider-workflows).
+
+## License
+
+MPL-2.0. The commands, flags and field names are adapted from Brave's [`brave-search-cli`](https://github.com/brave/brave-search-cli) (`bx`) at commit `5df7479f457e176baa250b2abad944f19628d0b8`; its license is in [LICENSE-MPL](LICENSE-MPL).
