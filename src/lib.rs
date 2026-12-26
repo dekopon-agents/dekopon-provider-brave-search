@@ -52,7 +52,10 @@ const ABOUT: &str = "Search with Brave: besides web pages it finds places, news,
   bx news \"bridge repairs\" --freshness pw
   bx places \"coffee\" --location \"lisbon portugal\"
 
-Each command is one paid request and prints ten short results at most; --count N asks for another number and --json prints Brave's full reply. Quote the search. `bx <command> --help` lists a command's flags; `bx \"question\"` takes those of `bx context`.",
+Each command is one paid request. Most searches show ten short results by default.
+Check `bx <command> --help` to see whether it accepts --count N.
+For `bx pois` and `bx descriptions`, pass only the ids you want from `bx places`.
+Use --json for Brave's full reply. Quote the search. `bx \"question\"` takes the flags of `bx context`.",
     args_conflicts_with_subcommands = true,
     subcommand_negates_reqs = true,
     arg_required_else_help = true
