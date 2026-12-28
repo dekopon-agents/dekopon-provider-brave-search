@@ -11,12 +11,12 @@ use dekopon_provider_sdk::{CommandRunOutcome, provider::manifest};
 use dekopon_provider_sdk_testkit::{ComponentOutput, Harness, HttpScript, Native, conformance};
 use serde_json::{Value, json};
 
-type Outcome = Result<(), Box<dyn std::error::Error>>;
+type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn component() -> PathBuf {
-    std::env::var_os("DEKOPON_PROVIDER_COMPONENT")
-        .expect("run ./build.sh and set DEKOPON_PROVIDER_COMPONENT")
-        .into()
+fn component() -> Outcome<PathBuf> {
+    let path = std::env::var_os("DEKOPON_PROVIDER_COMPONENT")
+        .ok_or("run ./build.sh and set DEKOPON_PROVIDER_COMPONENT")?;
+    Ok(path.into())
 }
 
 fn command(args: &[&str]) -> CommandRunOutcome {
@@ -24,12 +24,12 @@ fn command(args: &[&str]) -> CommandRunOutcome {
     provider::command::<Brave>(&argv, true)
 }
 
-fn proposed(args: &[&str]) -> (String, Value) {
+fn proposed(args: &[&str]) -> Outcome<(String, Value)> {
     match command(args) {
         CommandRunOutcome::Proposed {
             capability, input, ..
-        } => (capability.to_string(), input),
-        other => panic!("{args:?} proposed nothing: {other:?}"),
+        } => Ok((capability.to_string(), input)),
+        other => Err(format!("{args:?} proposed nothing: {other:?}").into()),
     }
 }
 
@@ -46,44 +46,46 @@ fn reply(status: u16, headers: &[(&str, &str)], body: &Value) -> Response {
 }
 
 /// Runs `bx` with these arguments against a server that gives this reply.
-fn bx_piped(
-    args: &[&str],
-    piped: Option<&str>,
-    response: Response,
-) -> Result<ComponentOutput, Box<dyn std::error::Error>> {
-    let (capability, input) = proposed(args);
+fn bx_piped(args: &[&str], piped: Option<&str>, response: Response) -> Outcome<ComponentOutput> {
+    let (capability, input) = proposed(args)?;
     let method = match capability.as_str() {
         "bx.context" | "bx.answers" => "POST",
         _ => "GET",
     };
     let mut run =
-        Harness::<Brave>::get(component()).http(HttpScript::new("localhost", method, response));
+        Harness::<Brave>::get(component()?).http(HttpScript::new("localhost", method, response));
     if let Some(piped) = piped {
         run = run.stdin(piped);
     }
-    let base = run.origin().expect("a server").to_owned();
+    let base = run.origin().ok_or("missing test server origin")?.to_owned();
     Ok(run
         .settings(json!({ "baseUrl": base }))
         .call(&capability, input)?)
 }
 
-fn bx(args: &[&str], response: Response) -> Result<ComponentOutput, Box<dyn std::error::Error>> {
+fn bx(args: &[&str], response: Response) -> Outcome<ComponentOutput> {
     bx_piped(args, None, response)
 }
 
-fn printed(output: &ComponentOutput) -> String {
+fn printed(output: &ComponentOutput) -> Outcome<&str> {
     assert_eq!(output.status, 0, "{}", output.stderr);
-    String::from_utf8(output.stdout.clone()).expect("UTF-8 output")
+    Ok(std::str::from_utf8(&output.stdout)?)
 }
 
-fn sent(output: ComponentOutput) -> Request {
-    output.http_request.expect("the component sent a request")
+fn sent(output: ComponentOutput) -> Outcome<Request> {
+    output
+        .http_request
+        .ok_or_else(|| "the component sent no request".into())
 }
 
 /// The path and query, without the local server's address.
-fn target(request: &Request) -> &str {
-    let after_scheme = request.uri.strip_prefix("https://").expect("HTTPS");
-    &after_scheme[after_scheme.find('/').expect("a path")..]
+fn target(request: &Request) -> Outcome<&str> {
+    let after_scheme = request
+        .uri
+        .strip_prefix("https://")
+        .ok_or("expected an HTTPS request")?;
+    let path = after_scheme.find('/').ok_or("missing request path")?;
+    Ok(&after_scheme[path..])
 }
 
 fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
@@ -244,7 +246,7 @@ fn cases() -> Vec<Case> {
 
 #[test]
 fn the_component_is_the_one_declared_here() -> Outcome {
-    conformance::<Brave>(component())?;
+    conformance::<Brave>(component()?)?;
     let manifest = manifest::<Brave>()?;
     let capabilities: Vec<_> = manifest
         .capabilities
@@ -276,9 +278,9 @@ fn each_command_sends_its_request_and_prints_rows() -> Outcome {
     assert_eq!(cases.len(), 11);
     for case in cases {
         let output = bx(case.args, reply(200, &[], &case.reply))?;
-        assert_eq!(printed(&output), case.prints, "{:?}", case.args);
-        let request = sent(output);
-        assert_eq!(target(&request), case.target);
+        assert_eq!(printed(&output)?, case.prints, "{:?}", case.args);
+        let request = sent(output)?;
+        assert_eq!(target(&request)?, case.target);
         match case.body {
             Some(body) => {
                 assert_eq!(request.method, "POST");
@@ -301,7 +303,7 @@ fn each_command_sends_its_request_and_prints_rows() -> Outcome {
 fn no_results_is_one_line_and_a_success() -> Outcome {
     for case in cases() {
         let output = bx(case.args, reply(200, &[], &case.empty))?;
-        assert_eq!(printed(&output), "No results.\n", "{:?}", case.args);
+        assert_eq!(printed(&output)?, "No results.\n", "{:?}", case.args);
     }
     Ok(())
 }
@@ -310,12 +312,12 @@ fn no_results_is_one_line_and_a_success() -> Outcome {
 fn json_prints_the_whole_reply_and_never_reaches_brave() -> Outcome {
     let body = json!({"web": {"results": []}, "new_field": [1.50, "é"]});
     let output = bx(&["web", "x", "--json"], reply(200, &[], &body))?;
-    assert_eq!(printed(&output), format!("{body}\n"));
-    assert_eq!(target(&sent(output)), "/res/v1/web/search?count=10&q=x");
+    assert_eq!(printed(&output)?, format!("{body}\n"));
+    assert_eq!(target(&sent(output)?)?, "/res/v1/web/search?count=10&q=x");
 
     let output = bx(&["x", "--json"], reply(200, &[], &body))?;
-    assert_eq!(printed(&output), format!("{body}\n"));
-    let sent: Value = serde_json::from_slice(&sent(output).body)?;
+    assert_eq!(printed(&output)?, format!("{body}\n"));
+    let sent: Value = serde_json::from_slice(&sent(output)?.body)?;
     assert_eq!(sent, json!({"q": "x", "count": 10}));
     Ok(())
 }
@@ -327,13 +329,13 @@ fn ten_results_print_unless_a_count_is_given() -> Outcome {
         .collect();
     let body = json!({"web": {"results": results}});
     let output = bx(&["web", "x"], reply(200, &[], &body))?;
-    assert_eq!(printed(&output).matches("https://").count(), 10);
+    assert_eq!(printed(&output)?.matches("https://").count(), 10);
     let output = bx(&["web", "x", "--count", "12"], reply(200, &[], &body))?;
-    assert_eq!(printed(&output).matches("https://").count(), 12);
-    assert_eq!(target(&sent(output)), "/res/v1/web/search?count=12&q=x");
+    assert_eq!(printed(&output)?.matches("https://").count(), 12);
+    assert_eq!(target(&sent(output)?)?, "/res/v1/web/search?count=12&q=x");
     // Asking for more pages asks for the results they are picked from.
     let output = bx(&["x", "--max-urls", "15"], reply(200, &[], &json!({})))?;
-    let body: Value = serde_json::from_slice(&sent(output).body)?;
+    let body: Value = serde_json::from_slice(&sent(output)?.body)?;
     assert_eq!(body["count"], 15);
     Ok(())
 }
@@ -346,8 +348,7 @@ fn every_kind_of_web_result_asked_for_gets_its_turn() -> Outcome {
         "news": {"results": [row("n1")]},
         "faq": {"results": [{"question": "q1", "answer": "Because.", "title": "t", "url": "https://b.example/"}]}
     });
-    let titles = |output: &ComponentOutput| -> Vec<String> {
-        let text = printed(output);
+    let titles = |text: &str| -> Vec<String> {
         let titles = text.lines().filter(|line| !line.starts_with(' '));
         titles.map(str::to_owned).collect()
     };
@@ -360,11 +361,11 @@ fn every_kind_of_web_result_asked_for_gets_its_turn() -> Outcome {
         "web, news,faq",
     ];
     let output = bx(&filtered, reply(200, &[], &body))?;
-    assert_eq!(titles(&output), ["w1", "n1", "q1", "w2"]);
-    let request = sent(output);
-    assert!(target(&request).ends_with("&result_filter=web%2Cnews%2Cfaq"));
+    assert_eq!(titles(printed(&output)?), ["w1", "n1", "q1", "w2"]);
+    let request = sent(output)?;
+    assert!(target(&request)?.ends_with("&result_filter=web%2Cnews%2Cfaq"));
     let output = bx(&["web", "x", "--count", "4"], reply(200, &[], &body))?;
-    assert_eq!(titles(&output), ["w1", "w2", "w3", "n1"]);
+    assert_eq!(titles(printed(&output)?), ["w1", "w2", "w3", "n1"]);
     Ok(())
 }
 
@@ -381,7 +382,7 @@ fn text_from_the_web_stays_in_its_row_and_is_cut() -> Outcome {
         "One Two [31m\n  https://a.example/Three\n  {}…\nhttps://untitled.example/\n",
         "é".repeat(300)
     );
-    assert_eq!(printed(&output), expected);
+    assert_eq!(printed(&output)?, expected);
     Ok(())
 }
 
@@ -407,9 +408,9 @@ fn sites_rules_and_the_person_asking_go_where_brave_wants_them() -> Outcome {
         ],
         none(),
     )?;
-    let request = sent(output);
+    let request = sent(output)?;
     assert_eq!(
-        target(&request),
+        target(&request)?,
         "/res/v1/web/search?count=10&goggles=%24discard%0A%24boost%2Csite%3Da.example%0A%24boost%2Csite%3Db.example&q=x&spellcheck=false"
     );
     assert_eq!(header(&request, "x-loc-lat"), Some("-1.5"));
@@ -417,7 +418,7 @@ fn sites_rules_and_the_person_asking_go_where_brave_wants_them() -> Outcome {
     assert_eq!(header(&request, "x-loc-city"), Some("São Paulo"));
 
     let output = bx(&["x", "--exclude-site", "a.example"], none())?;
-    let body: Value = serde_json::from_slice(&sent(output).body)?;
+    let body: Value = serde_json::from_slice(&sent(output)?.body)?;
     assert_eq!(body["goggles"], json!(["$discard,site=a.example"]));
 
     let rules = [
@@ -430,7 +431,7 @@ fn sites_rules_and_the_person_asking_go_where_brave_wants_them() -> Outcome {
     ];
     let output = bx_piped(&rules, Some("$downrank,site=b.example"), none())?;
     assert_eq!(
-        target(&sent(output)),
+        target(&sent(output)?)?,
         "/res/v1/news/search?count=10&goggles=%24boost%2Csite%3Da.example%0A%24discard&goggles=%24downrank%2Csite%3Db.example&q=x"
     );
     Ok(())
@@ -446,8 +447,8 @@ fn a_piped_request_is_sent_and_a_bad_one_is_not() -> Outcome {
         Some(messages),
         reply(200, &[], &answer),
     )?;
-    assert_eq!(printed(&output), "Hello.\n");
-    let body: Value = serde_json::from_slice(&sent(output).body)?;
+    assert_eq!(printed(&output)?, "Hello.\n");
+    let body: Value = serde_json::from_slice(&sent(output)?.body)?;
     assert_eq!(body, serde_json::from_str::<Value>(messages)?);
 
     let long = format!(
@@ -469,7 +470,7 @@ fn a_piped_request_is_sent_and_a_bad_one_is_not() -> Outcome {
         ),
         (&long, "too long"),
     ] {
-        let run = Harness::<Brave>::get(component())
+        let run = Harness::<Brave>::get(component()?)
             .stdin(piped)
             .call("bx.answers", json!({"q": "-"}))?;
         assert_refused(&run, 2, says);
@@ -546,12 +547,12 @@ fn a_wrong_input_or_setting_is_refused_before_any_request() -> Outcome {
             json!({"messages": [{"role": "tool", "content": "y"}]}),
         ),
     ] {
-        let run = Harness::<Brave>::get(component()).call(capability, input)?;
+        let run = Harness::<Brave>::get(component()?).call(capability, input)?;
         assert_refused(&run, 2, "");
     }
     // Every broken rule is named at once.
     let input = json!({"q": "x", "long": "4", "goggles": ["a"], "exclude_site": ["a.example"]});
-    let run = Harness::<Brave>::get(component()).call("bx.web", input)?;
+    let run = Harness::<Brave>::get(component()?).call("bx.web", input)?;
     assert_refused(
         &run,
         2,
@@ -562,7 +563,7 @@ fn a_wrong_input_or_setting_is_refused_before_any_request() -> Outcome {
         json!({"baseUrl": "ftp://brave.example"}),
         json!({"apiKey": "x"}),
     ] {
-        let run = Harness::<Brave>::get(component())
+        let run = Harness::<Brave>::get(component()?)
             .settings(settings)
             .call("bx.web", json!({"q": "x"}))?;
         assert_refused(&run, 1, "settings");
@@ -689,14 +690,15 @@ fn help_says_what_bx_is_for_and_every_command_has_a_line() {
 }
 
 #[test]
-fn a_bare_question_is_context_and_two_dashes_force_it() {
+fn a_bare_question_is_context_and_two_dashes_force_it() -> Outcome {
     assert_eq!(
-        proposed(&["tides", "--max-tokens", "2048", "--threshold", "strict"]),
+        proposed(&["tides", "--max-tokens", "2048", "--threshold", "strict"])?,
         (
             "bx.context".to_owned(),
             json!({"q": "tides", "maximum_number_of_tokens": 2048, "context_threshold_mode": "strict"})
         )
     );
-    assert_eq!(proposed(&["--", "web"]).1, json!({"q": "web"}));
-    assert_eq!(proposed(&["context", "tides"]), proposed(&["tides"]));
+    assert_eq!(proposed(&["--", "web"])?.1, json!({"q": "web"}));
+    assert_eq!(proposed(&["context", "tides"])?, proposed(&["tides"])?);
+    Ok(())
 }
